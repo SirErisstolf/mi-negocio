@@ -1,74 +1,59 @@
-// Data access scoped to ONE business. A tenant repo can only read and write files
-// inside data/tenants/<businessId>/, and every row it returns or changes is also
-// filtered by businessId (defense in depth, and ready for a shared MySQL table).
-const path = require('path');
-const { Table } = require('./csvStore');
+// Data access scoped to ONE business. Every query this repo runs includes
+// "business_id = <this business>", both when reading and when changing rows,
+// and callers can never set or change business_id themselves.
 const { TENANT_TABLES, DEFAULT_CATEGORIES } = require('./schema');
+const { ID_RE } = require('./sql');
 
-function createTenantRepo(dataDir, businessId) {
+function createTenantRepo(db, businessId) {
   const id = String(businessId);
-  if (!/^[1-9][0-9]{0,9}$/.test(id)) {
-    throw new Error('Invalid businessId');
-  }
-  const tenantsRoot = path.resolve(dataDir, 'tenants');
-  const dir = path.resolve(tenantsRoot, id);
-  if (path.dirname(dir) !== tenantsRoot) {
-    throw new Error('Tenant path escapes the tenants folder');
-  }
-
-  const tables = {};
-  for (const [name, columns] of Object.entries(TENANT_TABLES)) {
-    tables[name] = new Table(path.join(dir, `${name}.csv`), columns);
-  }
+  if (!ID_RE.test(id)) throw new Error('Invalid businessId');
 
   function table(name) {
-    const t = tables[name];
-    if (!t) throw new Error(`Unknown table: ${name}`);
-    return t;
+    if (!TENANT_TABLES.includes(name)) throw new Error(`Unknown table: ${name}`);
+    return db.table(name);
   }
 
-  const own = (row) => row.businessId === id;
+  const strip = ({ businessId: _b, id: _i, ...rest }) => rest;
 
   return {
     businessId: id,
 
     async list(name) {
-      return (await table(name).all()).filter(own);
+      return table(name).select({ businessId: id });
     },
 
     async get(name, rowId) {
-      return (await table(name).all()).find((r) => own(r) && r.id === String(rowId)) || null;
+      return table(name).findOne({ businessId: id, id: rowId });
     },
 
     async insert(name, data) {
-      return table(name).insert({ ...data, businessId: id });
+      return table(name).insert({ ...strip(data), businessId: id });
     },
 
     async insertMany(name, list) {
-      return table(name).insertMany(list.map((data) => ({ ...data, businessId: id })));
+      return table(name).insertMany(list.map((data) => ({ ...strip(data), businessId: id })));
     },
 
     async update(name, rowId, patch) {
-      const { businessId: _ignored, ...safe } = patch;
-      return table(name).update(rowId, safe, own);
+      return table(name).update({ businessId: id, id: rowId }, strip(patch));
     },
 
     async remove(name, rowId) {
-      return table(name).remove(rowId, own);
+      return (await table(name).delete({ businessId: id, id: rowId })) > 0;
     },
 
+    // predicate is a JS function over rows, so pick the ids first, then delete them.
     async removeWhere(name, predicate) {
-      return table(name).removeWhere((r) => own(r) && predicate(r));
+      const ids = (await this.list(name)).filter(predicate).map((r) => r.id);
+      if (!ids.length) return 0;
+      return table(name).delete({ businessId: id, id: ids });
     },
 
-    // Creates all files and the default expense categories for a new business.
+    // Default expense categories for a new business.
     async initialize() {
-      for (const t of Object.values(tables)) await t.ensure();
       const existing = await this.list('expense_categories');
       if (existing.length === 0) {
-        for (const name of DEFAULT_CATEGORIES) {
-          await this.insert('expense_categories', { name, active: 'true' });
-        }
+        await this.insertMany('expense_categories', DEFAULT_CATEGORIES.map((name) => ({ name, active: 'true' })));
       }
     },
   };

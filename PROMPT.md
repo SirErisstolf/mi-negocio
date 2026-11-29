@@ -23,6 +23,9 @@ Each business is a separate, fully isolated tenant. Users are non-technical
   ISO yyyy-mm-dd in storage. Prices are final prices; no IVA handling.
 
 ## CSV data layer requirements
+> **Superseded:** the data layer now uses MySQL/MariaDB (see README → Data). The CSV notes below
+> are kept as the original Phase 1 spec; `scripts/migrate-csv-to-mysql.js` imports old CSV data.
+
 - Global files in `data/`: `businesses.csv`, `users.csv`, `invites.csv`.
 - Per-tenant folder `data/tenants/<businessId>/` containing: `expense_categories.csv`,
   `expenses.csv`, `products.csv`, `sales.csv`, `sale_items.csv`.

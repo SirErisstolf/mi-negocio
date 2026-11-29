@@ -15,6 +15,14 @@ const config = {
   adminPasswordHash: process.env.ADMIN_PASSWORD_HASH || '',
   bcryptRounds: parseInt(process.env.BCRYPT_ROUNDS, 10) || 12,
   inviteTtlDays: 7,
+  db: {
+    host: process.env.DB_HOST || '127.0.0.1',
+    port: parseInt(process.env.DB_PORT, 10) || 3306,
+    socketPath: process.env.DB_SOCKET || '',
+    database: process.env.DB_NAME || '',
+    user: process.env.DB_USER || '',
+    password: process.env.DB_PASSWORD || '',
+  },
 };
 
 // Some hosts (e.g. LiteSpeed SetEnv) mangle "$" in env values, which bcrypt hashes are full of.
@@ -36,6 +44,10 @@ if (config.adminPasswordHash && !BCRYPT_RE.test(config.adminPasswordHash)) {
     `[config] ADMIN_PASSWORD_HASH does not look like a bcrypt hash (length ${config.adminPasswordHash.length}). ` +
       'Admin login will fail. Use the hex value printed by scripts/hash-password.js.'
   );
+}
+
+if (!config.db.database || !config.db.user) {
+  throw new Error('DB_NAME and DB_USER must be set (see .env.example)');
 }
 
 if (!config.sessionSecret) {

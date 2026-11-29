@@ -9,7 +9,7 @@ let owner;
 let admin;
 
 before(async () => {
-  ctx = makeApp();
+  ctx = await makeApp();
   admin = await adminClient(ctx.app);
   owner = await registerBusiness(ctx.app, admin, { name: 'Pizzería Carta', email: 'carta@test.cl' });
   const bebidas = (await owner.post(owner.api('/product-groups'), { name: 'Bebidas' })).body;

@@ -3,7 +3,6 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { makeApp, client, adminClient, registerBusiness } = require('./helpers');
-const { createGlobalRepo } = require('../server/db/globalRepo');
 
 let ctx;
 let owner; // unlocked right after registration
@@ -13,7 +12,7 @@ let ids;
 const today = () => new Date().toISOString().slice(0, 10);
 
 before(async () => {
-  ctx = makeApp();
+  ctx = await makeApp();
   const admin = await adminClient(ctx.app);
   owner = await registerBusiness(ctx.app, admin, { name: 'Caja Test', email: 'caja@test.cl', password: 'password-123', pin: '4321' });
   const group = (await owner.post(owner.api('/product-groups'), { name: 'Pizzas' })).body;
@@ -121,7 +120,7 @@ test('changing the PIN needs an unlocked session', async () => {
 });
 
 test('an account without a PIN creates one with its password', async () => {
-  const repo = createGlobalRepo(ctx.dataDir);
+  const repo = ctx.globalRepo;
   const user = await repo.findUserByEmail('caja@test.cl');
   await repo.updateUser(user.id, { pinHash: '' });
   await cashier.post(cashier.api('/lock'));

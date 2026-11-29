@@ -1,15 +1,35 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
+const mysql = require('mysql2/promise');
 const bcrypt = require('bcryptjs');
 const session = require('express-session');
 const request = require('supertest');
 const { createApp } = require('../server/app');
+const { createPool, createDb } = require('../server/db/sql');
+const { migrate } = require('../server/db/migrate');
+const { createGlobalRepo } = require('../server/db/globalRepo');
+
+// Tests need a local MySQL/MariaDB user that may create and drop databases.
+// Defaults fit a Homebrew install (root, no password); override with TEST_DB_* env vars.
+const TEST_DB = {
+  host: process.env.TEST_DB_HOST || '127.0.0.1',
+  port: parseInt(process.env.TEST_DB_PORT, 10) || 3306,
+  user: process.env.TEST_DB_USER || 'root',
+  password: process.env.TEST_DB_PASSWORD || '',
+};
 
 const ADMIN_EMAIL = 'admin@test.cl';
 const ADMIN_PASSWORD = 'admin-password-123';
 
-function makeApp() {
+// A fresh app on its own empty database (mn_test_*), dropped again by cleanup().
+async function makeApp() {
+  const database = `mn_test_${process.pid}_${crypto.randomBytes(4).toString('hex')}`;
+  const server = await mysql.createConnection(TEST_DB);
+  await server.query(`CREATE DATABASE \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
+  const pool = createPool({ ...TEST_DB, database });
+  await migrate(pool);
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mi-negocio-test-'));
   const config = {
     isProduction: false,
@@ -22,8 +42,14 @@ function makeApp() {
     bcryptRounds: 4,
     inviteTtlDays: 7,
   };
-  const app = createApp(config, { sessionStore: new session.MemoryStore() });
-  return { app, dataDir, cleanup: () => fs.rmSync(dataDir, { recursive: true, force: true }) };
+  const app = createApp(config, { sessionStore: new session.MemoryStore(), pool });
+  const cleanup = async () => {
+    await pool.end();
+    await server.query(`DROP DATABASE IF EXISTS \`${database}\``);
+    await server.end();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  };
+  return { app, dataDir, pool, globalRepo: createGlobalRepo(createDb(pool)), cleanup };
 }
 
 // A supertest agent that keeps cookies and sends the CSRF token automatically.

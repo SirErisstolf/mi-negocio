@@ -1,14 +1,12 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
 const { makeApp, client, adminClient, createInvite, registerBusiness } = require('./helpers');
 
 let ctx;
 let admin;
 
 before(async () => {
-  ctx = makeApp();
+  ctx = await makeApp();
   admin = await adminClient(ctx.app);
 });
 after(() => ctx.cleanup());
@@ -35,8 +33,9 @@ test('invites are single-use, can be revoked, and expire', async () => {
   assert.equal((await again.get('/api/registration/invite?token=not-a-real-token-at-all-xyz')).status, 400);
 
   // Only the hash of the token is stored.
-  const csv = fs.readFileSync(path.join(ctx.dataDir, 'invites.csv'), 'utf8');
-  assert.ok(!csv.includes(token));
+  const [rows] = await ctx.pool.query('SELECT * FROM invites');
+  assert.ok(rows.length > 0);
+  assert.ok(!JSON.stringify(rows).includes(token));
 });
 
 test('registration creates a unique slug and seeds default categories', async () => {

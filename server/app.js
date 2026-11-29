@@ -6,6 +6,7 @@ const session = require('express-session');
 
 const { createGlobalRepo } = require('./db/globalRepo');
 const { createTenantRepo } = require('./db/tenantRepo');
+const { createDb } = require('./db/sql');
 const { securityHeaders, csrfProtection } = require('./middleware/security');
 const { createLoginLimiter } = require('./middleware/rateLimit');
 const { createTenantResolver } = require('./middleware/tenant');
@@ -24,14 +25,17 @@ const { HttpError } = require('./utils/validate');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const PAGES_DIR = path.join(PUBLIC_DIR, 'pages');
 
-function createApp(config, { sessionStore } = {}) {
-  fs.mkdirSync(config.dataDir, { recursive: true });
-  const globalRepo = createGlobalRepo(config.dataDir);
-  const tenantDb = (businessId) => createTenantRepo(config.dataDir, businessId);
+// pool: a mysql2 pool whose schema is already migrated (see server/index.js).
+function createApp(config, { sessionStore, pool } = {}) {
+  if (!pool) throw new Error('createApp needs a MySQL pool');
+  const db = createDb(pool);
+  const globalRepo = createGlobalRepo(db);
+  const tenantDb = (businessId) => createTenantRepo(db, businessId);
   const tenant = createTenantResolver({ globalRepo, tenantDb });
   const limiter = createLoginLimiter();
 
   if (!sessionStore) {
+    fs.mkdirSync(config.dataDir, { recursive: true });
     const FileStore = require('session-file-store')(session);
     sessionStore = new FileStore({
       path: path.join(config.dataDir, 'sessions'),
@@ -64,6 +68,21 @@ function createApp(config, { sessionStore } = {}) {
     })
   );
 
+  // express-session sends the body before the store has finished saving, so a fast next
+  // request (unlock → open Administración, csrf → login) could read the old session.
+  // Save first, then answer.
+  app.use((req, res, next) => {
+    const json = res.json.bind(res);
+    res.json = (body) => {
+      const s = req.session;
+      // Anonymous visitors (public catalog) keep having no session at all.
+      if (!s || typeof s.save !== 'function' || !Object.keys(s).some((k) => k !== 'cookie')) return json(body);
+      s.save((err) => (err ? next(err) : json(body)));
+      return res;
+    };
+    next();
+  });
+
   app.use('/assets', express.static(path.join(PUBLIC_DIR, 'assets'), { maxAge: '1h' }));
   app.use('/help', express.static(path.join(PUBLIC_DIR, 'help'), { maxAge: '1h' }));
 
@@ -81,7 +100,14 @@ function createApp(config, { sessionStore } = {}) {
   app.get('/registro', page('register.html'));
   app.get('/admin', page('admin.html'));
   app.use(createPublicRouter({ globalRepo, tenantDb, pagesDir: PAGES_DIR }));
-  app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
+  app.get('/api/health', async (req, res) => {
+    try {
+      await pool.query('SELECT 1');
+      res.json({ status: 'ok', db: 'ok' });
+    } catch {
+      res.status(503).json({ status: 'error', db: 'unavailable' });
+    }
+  });
 
   // ----- public + admin API (CSRF-protected) -----
   app.use('/api', csrfProtection);

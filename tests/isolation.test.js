@@ -10,7 +10,7 @@ let b;
 let bIds;
 
 before(async () => {
-  ctx = makeApp();
+  ctx = await makeApp();
   const admin = await adminClient(ctx.app);
   a = await registerBusiness(ctx.app, admin, { name: 'Pizzería Roma', email: 'a@test.cl' });
   b = await registerBusiness(ctx.app, admin, { name: 'Tienda Lana', email: 'b@test.cl' });

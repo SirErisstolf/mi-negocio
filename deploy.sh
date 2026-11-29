@@ -39,6 +39,7 @@ lftp -f "$SCRIPT"; STATUS=$?
 rm -f "$SCRIPT" "$RESTART"
 if [ $STATUS -eq 0 ]; then
   echo "✅ Uploaded. If dependencies changed, run 'npm install' from cPanel's Node.js app page, then restart the app."
+  echo "   Check: curl -s \$BASE_URL/api/health   → {\"status\":\"ok\",\"db\":\"ok\"}"
 else
   echo "❌ Deploy failed"; exit 1
 fi
