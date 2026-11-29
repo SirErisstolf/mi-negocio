@@ -15,13 +15,14 @@ const config = {
   adminPasswordHash: process.env.ADMIN_PASSWORD_HASH || '',
   bcryptRounds: parseInt(process.env.BCRYPT_ROUNDS, 10) || 12,
   inviteTtlDays: 7,
+  // Trimmed: a stray space pasted into cPanel's env var form breaks the login.
   db: {
-    host: process.env.DB_HOST || '127.0.0.1',
+    host: (process.env.DB_HOST || '').trim() || '127.0.0.1',
     port: parseInt(process.env.DB_PORT, 10) || 3306,
-    socketPath: process.env.DB_SOCKET || '',
-    database: process.env.DB_NAME || '',
-    user: process.env.DB_USER || '',
-    password: process.env.DB_PASSWORD || '',
+    socketPath: (process.env.DB_SOCKET || '').trim(),
+    database: (process.env.DB_NAME || '').trim(),
+    user: (process.env.DB_USER || '').trim(),
+    password: (process.env.DB_PASSWORD || '').trim(),
   },
 };
 
