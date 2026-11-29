@@ -168,6 +168,16 @@ async function loadBusinesses(card) {
               h('button', {
                 class: 'btn btn-small', type: 'button',
                 onclick: async () => {
+                  if (b.active) {
+                    const ok = await confirmDialog({
+                      title: `¿Desactivar ${b.name}?`,
+                      message:
+                        'No podrá ingresar, se cerrará su sesión en todos sus equipos (también en la caja) ' +
+                        'y su catálogo público dejará de verse. Sus datos no se borran: puedes activarlo de nuevo cuando quieras.',
+                      confirmText: 'Sí, desactivar',
+                    });
+                    if (!ok) return;
+                  }
                   try {
                     await api('POST', `/api/admin/businesses/${b.id}/active`, { active: !b.active });
                     toast(b.active ? 'Negocio desactivado' : 'Negocio activado');

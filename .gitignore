@@ -5,3 +5,4 @@ data/
 .DS_Store
 *.log
 startup-error.log
+*.local.sql
