@@ -17,6 +17,27 @@ const config = {
   inviteTtlDays: 7,
 };
 
+// Some hosts (e.g. LiteSpeed SetEnv) mangle "$" in env values, which bcrypt hashes are full of.
+// So the hash may also be given hex-encoded (what scripts/hash-password.js prints): only 0-9a-f.
+const BCRYPT_RE = /^\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}$/;
+function decodeHash(value) {
+  const v = String(value || '').trim();
+  if (/^[0-9a-f]{120}$/i.test(v)) {
+    const decoded = Buffer.from(v, 'hex').toString('utf8');
+    if (BCRYPT_RE.test(decoded)) return decoded;
+  }
+  return v;
+}
+config.adminPasswordHash = decodeHash(config.adminPasswordHash);
+
+if (config.adminPasswordHash && !BCRYPT_RE.test(config.adminPasswordHash)) {
+  // Never log the value itself, only its shape.
+  console.error(
+    `[config] ADMIN_PASSWORD_HASH does not look like a bcrypt hash (length ${config.adminPasswordHash.length}). ` +
+      'Admin login will fail. Use the hex value printed by scripts/hash-password.js.'
+  );
+}
+
 if (!config.sessionSecret) {
   if (isProduction) {
     throw new Error('SESSION_SECRET must be set in production');

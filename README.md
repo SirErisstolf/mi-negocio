@@ -14,7 +14,7 @@ Node.js + Express 5, vanilla JS/HTML/CSS (no build step), CSV files as tables.
 npm install
 cp .env.example .env          # then fill it in:
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"   # SESSION_SECRET
-node scripts/hash-password.js "your-admin-password"                              # ADMIN_PASSWORD_HASH
+node scripts/hash-password.js                                                     # ADMIN_PASSWORD_HASH (asks, hidden)
 npm run dev                   # or: npm start
 npm test
 ```
@@ -65,6 +65,10 @@ Writes are serialized per file and atomic (temp file + rename). Columns are in `
    `SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`. (Or upload a `.env` next to `package.json`.)
 3. `cp .ftpconfig.example .ftpconfig`, fill it in, then `./deploy.sh` (runs tests first).
 4. Run *npm install* from the cPanel app page and restart.
+
+`ADMIN_PASSWORD_HASH` is the hex value printed by `scripts/hash-password.js` (LiteSpeed alters the `$` signs
+of a raw bcrypt hash; the app decodes hex and also accepts a raw hash locally). On this host the app root is
+`~/mi-negocio-app` (outside `public_html`) and `DATA_DIR` is `~/mi-negocio-data`.
 
 `deploy.sh` never touches the server's `data/` folder. Back it up regularly (it's all the businesses' data).
 

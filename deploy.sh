@@ -15,6 +15,8 @@ npm test >/dev/null || { echo "❌ Tests failed. Not deploying."; exit 1; }
 
 echo "🚀 Deploying mi-negocio to $FTP_HOST$FTP_REMOTE_PATH ..."
 SCRIPT=$(mktemp)
+RESTART=$(mktemp)
+date > "$RESTART"   # fresh timestamp so Passenger/LiteSpeed notices the restart
 cat > "$SCRIPT" << LFTP
 set ftp:ssl-allow yes
 set ssl:verify-certificate no
@@ -25,15 +27,16 @@ cd "$FTP_REMOTE_PATH" || exit 1
 mirror --reverse --delete --verbose --exclude-glob .DS_Store ./server ./server
 mirror --reverse --delete --verbose --exclude-glob .DS_Store ./public ./public
 mirror --reverse --verbose ./scripts ./scripts
+put app.js
 put package.json
 put package-lock.json
-mkdir -p tmp
-put /dev/null -o tmp/restart.txt
+mkdir -p -f tmp
+put "$RESTART" -o tmp/restart.txt
 bye
 LFTP
 
 lftp -f "$SCRIPT"; STATUS=$?
-rm -f "$SCRIPT"
+rm -f "$SCRIPT" "$RESTART"
 if [ $STATUS -eq 0 ]; then
   echo "✅ Uploaded. If dependencies changed, run 'npm install' from cPanel's Node.js app page, then restart the app."
 else
