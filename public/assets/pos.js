@@ -1,8 +1,12 @@
-// Caja: fast selling screen. Tiles → cart → Cobrar. Works without the owner PIN.
+// Caja: fast selling screen. Works without the owner PIN.
+// PC/tablet (≥768px): search + groups column | compact tiles | ticket. Full keyboard control.
+// Phone: search, group pills, 2-column tiles, cart in a bottom sheet.
 import { h, clear, mount, api, toast, errorBox, modal, fmtCLP, fmtQty, todayISO, parseQty } from './ui.js';
 import { unlockForm } from './lock-ui.js';
 
 const GROUP_COLORS = 8;
+let activeKeyHandler = null; // only one Caja keyboard handler at a time
+const DESKTOP = '(min-width: 768px)';
 
 function normalize(s) {
   return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -16,27 +20,34 @@ function hhmm(iso) {
 export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) {
   const cartKey = `mn.cart.${me.business.slug}`;
   let catalog = { groups: [], products: [] };
-  let cart = new Map(); // productId -> quantity
+  let cart = new Map(); // productId -> quantity (insertion order = ticket order)
   let groupFilter = '';
   let search = '';
+  let selected = 0; // highlighted tile (keyboard)
+  let lastId = null; // last product added (for + / − keys)
+  let usingArrows = false; // show the keyboard highlight only when it means something
   let todayInfo = { count: 0, total: 0, sales: [] };
+  const isDesktop = () => window.matchMedia(DESKTOP).matches;
 
   // ---------- layout ----------
   const searchInput = h('input', {
-    class: 'input pos-search', type: 'search', placeholder: 'Buscar producto… (Enter agrega el primero)',
-    'aria-label': 'Buscar producto', autocomplete: 'off',
+    class: 'input pos-search', type: 'search', placeholder: 'Buscar producto…',
+    'aria-label': 'Buscar producto', autocomplete: 'off', spellcheck: 'false',
   });
-  const tabsEl = h('div', { class: 'pos-tabs', role: 'tablist', 'aria-label': 'Grupos de productos' });
-  const tilesEl = h('div', { class: 'pos-tiles' });
+  const groupsEl = h('nav', { class: 'pos-groups', 'aria-label': 'Grupos de productos' });
+  const titleEl = h('h2', { class: 'pos-title' }, 'Todos los productos');
+  const tilesEl = h('div', { class: 'pos-tiles', role: 'list' });
+  const ticketNoEl = h('span', { class: 'ticket-no' });
   const cartLinesEl = h('div', { class: 'cart-lines' });
   const cartTotalEl = h('span', { class: 'num' }, fmtCLP(0));
   const payBtn = h('button', { class: 'btn btn-primary btn-block pos-pay', type: 'button', onclick: checkout }, 'Cobrar');
   const clearBtn = h('button', { class: 'btn-link', type: 'button', onclick: emptyCart }, 'Vaciar');
   const cartEl = h('aside', { class: 'pos-cart', 'aria-label': 'Venta actual' },
-    h('div', { class: 'card-head' },
-      h('h2', null, 'Venta actual'),
+    h('div', { class: 'ticket-head' },
+      h('h2', null, 'Venta actual ', ticketNoEl),
       clearBtn,
       h('button', { class: 'btn btn-small cart-close', type: 'button', onclick: () => cartEl.classList.remove('open') }, 'Cerrar')),
+    h('div', { class: 'ticket-cols', 'aria-hidden': 'true' }, h('span', null, 'Cant.'), h('span', null, 'Producto'), h('span', null, 'Subtotal'), h('span')),
     cartLinesEl,
     h('div', { class: 'cart-total' }, h('span', null, 'Total'), cartTotalEl),
     payBtn);
@@ -46,6 +57,7 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
     barCount, barTotal);
   const todayBtn = h('button', { class: 'btn btn-small pos-today', type: 'button', onclick: showToday });
 
+  let layoutEl;
   mount(clear(root),
     h('header', { class: 'topbar' },
       h('div', { class: 'topbar-left' },
@@ -57,10 +69,14 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
           h('span', { class: 'hide-mobile' }, '¿Cómo funciona?'), h('span', { class: 'show-mobile', 'aria-hidden': 'true' }, '?')),
         h('button', { class: 'btn btn-small', type: 'button', onclick: goAdmin, 'aria-label': 'Administración' },
           '🔒', h('span', { class: 'hide-mobile' }, ' Administración')))),
-    h('div', { class: 'pos-layout' },
+    layoutEl = h('div', { class: 'pos-layout' },
+      h('div', { class: 'pos-side' },
+        h('div', { class: 'pos-search-wrap' }, searchInput),
+        groupsEl),
       h('main', { class: 'pos-main', id: 'main' },
         h('h1', { class: 'sr-only' }, 'Caja'),
-        searchInput, tabsEl, tilesEl),
+        titleEl,
+        tilesEl),
       cartEl),
     cartBar);
 
@@ -68,7 +84,7 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
   async function loadCatalog() {
     catalog = await api('GET', `${apiBase}/pos/catalog`);
     restoreCart();
-    renderTabs();
+    renderGroups();
     renderTiles();
     renderCart();
   }
@@ -82,6 +98,7 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
     todayBtn.textContent = `Hoy: ${fmtCLP(todayInfo.total)}`;
     todayBtn.setAttribute('aria-label', `Ventas de hoy: ${todayInfo.count}, total ${fmtCLP(todayInfo.total)}`);
     todayBtn.title = `${todayInfo.count} ${todayInfo.count === 1 ? 'venta' : 'ventas'} hoy`;
+    ticketNoEl.textContent = `· N° ${todayInfo.count + 1} de hoy`;
   }
 
   function saveCart() {
@@ -102,15 +119,29 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
   };
 
   // ---------- catalog ----------
-  function renderTabs() {
-    clear(tabsEl);
+  function setGroup(id) {
+    groupFilter = id;
+    selected = 0;
+    renderGroups();
+    renderTiles();
+    if (isDesktop()) searchInput.focus();
+  }
+
+  function renderGroups() {
+    clear(groupsEl);
     if (catalog.groups.length === 0) return;
-    const tab = (id, label) => h('button', {
-      class: `pos-tab ${groupFilter === id ? 'active' : ''}`, type: 'button', role: 'tab',
-      'aria-selected': String(groupFilter === id),
-      onclick: () => { groupFilter = id; renderTabs(); renderTiles(); searchInput.focus(); },
-    }, label);
-    mount(tabsEl, tab('', 'Todos'), catalog.groups.map((g) => tab(g.id, g.name)));
+    const countIn = (id) => catalog.products.filter((p) => !id || p.groupId === id).length;
+    const item = (id, label, color) => h('button', {
+      class: `pos-group ${groupFilter === id ? 'active' : ''}`, type: 'button',
+      'aria-pressed': String(groupFilter === id),
+      onclick: () => setGroup(id),
+    },
+      color === null ? null : h('span', { class: `group-dot g${color}`, 'aria-hidden': 'true' }),
+      h('span', { class: 'pos-group-name' }, label),
+      h('span', { class: 'pos-group-count' }, String(countIn(id))));
+    mount(groupsEl,
+      item('', 'Todos', null),
+      catalog.groups.map((g, i) => item(g.id, g.name, i % GROUP_COLORS)));
   }
 
   function visibleProducts() {
@@ -121,6 +152,11 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
 
   function renderTiles() {
     clear(tilesEl);
+    const group = catalog.groups.find((g) => g.id === groupFilter);
+    titleEl.textContent = search.trim()
+      ? `Resultados para "${search.trim()}"${group ? ` en ${group.name}` : ''}`
+      : group ? group.name : 'Todos los productos';
+
     if (catalog.products.length === 0) {
       mount(tilesEl, h('div', { class: 'empty' },
         h('p', null, 'Aún no hay productos para vender.'),
@@ -133,25 +169,43 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
       mount(tilesEl, h('p', { class: 'muted' }, `No encontramos productos con "${search}".`));
       return;
     }
-    for (const p of list) {
+    if (selected >= list.length) selected = list.length - 1;
+    list.forEach((p, index) => {
       const qty = cart.get(p.id) || 0;
       const color = groupIndex(p.groupId);
       mount(tilesEl, h('button', {
-        class: `pos-tile ${color === null ? '' : `g${color}`} ${qty ? 'in-cart' : ''}`,
+        class: `pos-tile ${color === null ? '' : `g${color}`} ${qty ? 'in-cart' : ''} ${index === selected && isDesktop() && (search.trim() || usingArrows) ? 'selected' : ''}`,
         type: 'button',
+        role: 'listitem',
         'aria-label': `${p.name}, ${fmtCLP(p.price)}${qty ? `, ${fmtQty(qty)} en la venta` : ''}`,
-        onclick: () => add(p.id, 1),
+        onclick: () => { selected = index; usingArrows = false; add(p.id, 1); },
       },
         h('span', { class: 'tile-name' }, p.name),
         h('span', { class: 'tile-price' }, fmtCLP(p.price)),
         qty ? h('span', { class: 'tile-qty', 'aria-hidden': 'true' }, fmtQty(qty)) : null));
-    }
+    });
+    const sel = tilesEl.querySelector('.pos-tile.selected');
+    if (sel) sel.scrollIntoView({ block: 'nearest' });
+  }
+
+  function columns() {
+    const cols = getComputedStyle(tilesEl).gridTemplateColumns.split(' ').filter(Boolean).length;
+    return Math.max(1, cols);
+  }
+
+  function moveSelection(delta) {
+    const count = visibleProducts().length;
+    if (!count) return;
+    usingArrows = true;
+    selected = Math.min(count - 1, Math.max(0, selected + delta));
+    renderTiles();
   }
 
   // ---------- cart ----------
   function add(id, delta) {
     const next = Math.round(((cart.get(id) || 0) + delta) * 100) / 100;
     if (next <= 0) cart.delete(id); else cart.set(id, next);
+    lastId = cart.has(id) ? id : null;
     saveCart();
     renderTiles();
     renderCart();
@@ -159,6 +213,7 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
 
   function setQty(id, value) {
     if (value <= 0) cart.delete(id); else cart.set(id, value);
+    if (!cart.has(lastId)) lastId = null;
     saveCart();
     renderTiles();
     renderCart();
@@ -166,10 +221,11 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
 
   function emptyCart() {
     cart.clear();
+    lastId = null;
     saveCart();
     renderTiles();
     renderCart();
-    searchInput.focus();
+    if (isDesktop()) searchInput.focus();
   }
 
   function cartTotal() {
@@ -184,7 +240,7 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
   function renderCart() {
     clear(cartLinesEl);
     if (cart.size === 0) {
-      mount(cartLinesEl, h('p', { class: 'muted cart-empty' }, 'Toca un producto para agregarlo a la venta.'));
+      mount(cartLinesEl, h('p', { class: 'muted cart-empty' }, 'Toca o elige un producto para agregarlo a la venta.'));
     }
     for (const [id, q] of cart) {
       const p = productById(id);
@@ -198,18 +254,23 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
         if (Number.isNaN(v)) { qtyInput.value = fmtQty(q); return; }
         setQty(id, v);
       });
+      qtyInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); qtyInput.blur(); searchInput.focus(); }
+      });
       qtyInput.addEventListener('focus', () => qtyInput.select());
-      mount(cartLinesEl, h('div', { class: 'cart-line' },
-        h('div', { class: 'cart-line-main' },
-          h('div', { class: 'list-title' }, p.name),
-          h('div', { class: 'list-sub' }, `${fmtCLP(p.price)} c/u`)),
+      mount(cartLinesEl, h('div', { class: `cart-line ${id === lastId ? 'last' : ''}` },
         h('div', { class: 'cart-stepper' },
-          h('button', { class: 'btn btn-small', type: 'button', 'aria-label': `Quitar uno de ${p.name}`, onclick: () => add(id, -1) }, '−'),
+          h('button', { class: 'step', type: 'button', 'aria-label': `Quitar uno de ${p.name}`, onclick: () => add(id, -1) }, '−'),
           qtyInput,
-          h('button', { class: 'btn btn-small', type: 'button', 'aria-label': `Agregar uno de ${p.name}`, onclick: () => add(id, 1) }, '+')),
+          h('button', { class: 'step', type: 'button', 'aria-label': `Agregar uno de ${p.name}`, onclick: () => add(id, 1) }, '+')),
+        h('div', { class: 'cart-line-main' },
+          h('div', { class: 'cart-name' }, p.name),
+          h('div', { class: 'list-sub' }, `${fmtCLP(p.price)} c/u`)),
         h('div', { class: 'cart-line-sub num' }, fmtCLP(Math.round(p.price * q))),
-        h('button', { class: 'btn-link btn-danger cart-remove', type: 'button', 'aria-label': `Eliminar ${p.name}`, onclick: () => setQty(id, 0) }, '×')));
+        h('button', { class: 'cart-remove', type: 'button', 'aria-label': `Eliminar ${p.name}`, title: 'Eliminar', onclick: () => setQty(id, 0) }, '×')));
     }
+    const lastLine = cartLinesEl.querySelector('.cart-line.last');
+    if (lastLine) lastLine.scrollIntoView({ block: 'nearest' });
     const total = cartTotal();
     const units = [...cart.values()].reduce((s, q) => s + q, 0);
     cartTotalEl.textContent = fmtCLP(total);
@@ -222,8 +283,10 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
   }
 
   // ---------- checkout ----------
+  let checkingOut = false;
   async function checkout() {
-    if (cart.size === 0) return;
+    if (cart.size === 0 || checkingOut) return;
+    checkingOut = true;
     const items = [...cart].map(([productId, quantity]) => ({ productId, quantity }));
     const total = cartTotal();
     const done = await modal((close) => {
@@ -256,13 +319,17 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
       setTimeout(() => confirmBtn.focus(), 0);
       return form;
     });
+    checkingOut = false;
     if (done) {
       toast(`Venta registrada · ${fmtCLP(total)}`);
       cartEl.classList.remove('open');
+      searchInput.value = '';
+      search = '';
+      selected = 0;
       emptyCart();
       loadToday();
     }
-    searchInput.focus();
+    if (isDesktop()) searchInput.focus();
   }
 
   // ---------- today ----------
@@ -288,7 +355,7 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
       render();
       return body;
     });
-    searchInput.focus();
+    if (isDesktop()) searchInput.focus();
   }
 
   // Cancelling needs the owner: ask for the PIN, delete, then lock again.
@@ -320,24 +387,51 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
   }
 
   // ---------- keyboard ----------
-  searchInput.addEventListener('input', () => { search = searchInput.value; renderTiles(); });
-  searchInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      const first = visibleProducts()[0];
-      if (first && search.trim()) {
-        add(first.id, 1);
-        searchInput.value = '';
-        search = '';
-        renderTiles();
-      }
-    } else if (e.key === 'Escape') {
-      searchInput.value = '';
-      search = '';
-      renderTiles();
-    }
+  searchInput.addEventListener('input', () => {
+    search = searchInput.value;
+    selected = 0;
+    renderTiles();
   });
 
+  function onKey(e) {
+    if (!layoutEl.isConnected) { document.removeEventListener('keydown', onKey); activeKeyHandler = null; return; }
+    if (document.querySelector('dialog[open], .help-drawer')) return; // a modal handles its own keys
+    const inSearch = e.target === searchInput;
+    const inOtherField = !inSearch && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+
+    if (e.key === 'F2') { e.preventDefault(); searchInput.focus(); searchInput.select(); return; }
+    if (e.key === 'F9') { e.preventDefault(); checkout(); return; }
+    if (inOtherField) return;
+
+    if (e.key === 'Escape') {
+      if (search) { searchInput.value = ''; search = ''; selected = 0; renderTiles(); }
+      else if (cartEl.classList.contains('open')) cartEl.classList.remove('open');
+      searchInput.focus();
+      return;
+    }
+    if (e.key === 'Enter' && (inSearch || e.target === document.body)) {
+      e.preventDefault();
+      const p = visibleProducts()[selected];
+      if (p) {
+        add(p.id, 1);
+        if (search) { searchInput.value = ''; search = ''; selected = 0; renderTiles(); }
+      }
+      return;
+    }
+    const textEmpty = !inSearch || searchInput.value === '';
+    if (e.key === 'ArrowDown') { e.preventDefault(); moveSelection(columns()); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); moveSelection(-columns()); return; }
+    if (e.key === 'ArrowRight' && textEmpty) { e.preventDefault(); moveSelection(1); return; }
+    if (e.key === 'ArrowLeft' && textEmpty) { e.preventDefault(); moveSelection(-1); return; }
+    if ((e.key === '+' || e.key === '-') && lastId && (!inSearch || searchInput.value === '')) {
+      e.preventDefault();
+      add(lastId, e.key === '+' ? 1 : -1);
+    }
+  }
+  if (activeKeyHandler) document.removeEventListener('keydown', activeKeyHandler);
+  activeKeyHandler = onKey;
+  document.addEventListener('keydown', onKey);
+
   await Promise.all([loadCatalog(), loadToday()]);
-  if (window.matchMedia('(min-width: 900px)').matches) searchInput.focus();
+  if (isDesktop()) searchInput.focus();
 }

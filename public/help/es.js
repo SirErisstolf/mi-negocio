@@ -13,6 +13,7 @@ export default {
     ],
     tips: [
       'Usa los botones − y + para cambiar cantidades, o escribe el número directo.',
+      'En el computador puedes escribir en el buscador y presionar Enter para agregar el producto, sin usar el mouse.',
       'Las pestañas de arriba muestran tus grupos de productos (por ejemplo Pizzas, Bebidas).',
       'Si recargas la página, la venta en curso no se pierde.',
       '"Hoy" muestra las ventas del día. Para anular una venta se pide el PIN del dueño.',
