@@ -22,6 +22,8 @@ const NAV = [
   { path: 'gastos', label: 'Lo que gasto', short: 'Gasto', icon: 'expenses' },
   { path: 'productos', label: 'Mis productos', short: 'Productos', icon: 'products' },
   { path: 'balance', label: 'Mi balance', short: 'Balance', icon: 'balance' },
+  { path: 'catalogo', label: 'Mi catálogo', short: 'Catálogo', icon: 'menu' },
+  { path: 'configuracion', label: 'Configuración', short: 'Config.', icon: 'settings', sideOnly: true },
 ];
 
 let me = null;
@@ -56,12 +58,12 @@ function renderAdminShell() {
       h('div', { class: 'topbar-right' },
         h('button', { class: 'btn btn-small btn-primary', type: 'button', onclick: goCaja }, 'Ir a la caja'),
         h('button', { class: 'btn btn-small help-toggle-mobile', type: 'button', onclick: openHelpDrawer }, '¿Cómo funciona?'),
-        h('a', { class: 'btn btn-small', href: `${base}/cuenta`, 'aria-label': 'Mi cuenta' }, icon('user'), h('span', { class: 'sr-only' }, 'Mi cuenta')))),
+        h('a', { class: 'btn btn-small', href: `${base}/configuracion`, 'aria-label': 'Configuración', title: 'Configuración' }, icon('settings'), h('span', { class: 'sr-only' }, 'Configuración')))),
     h('div', { class: 'layout' },
       h('nav', { class: 'sidenav', 'aria-label': 'Menú' }, NAV.map((n) => navLink(n, ''))),
       mainEl,
       helpPanel),
-    h('nav', { class: 'bottomnav', 'aria-label': 'Menú' }, NAV.map((n) => navLink(n, 'bottom')))
+    h('nav', { class: 'bottomnav', 'aria-label': 'Menú' }, NAV.filter((n) => !n.sideOnly).map((n) => navLink(n, 'bottom')))
   );
 }
 
@@ -141,7 +143,8 @@ const ROUTES = [
   [/^gastos\/categorias$/, viewCategories, 'categorias'],
   [/^productos$/, viewProducts, 'productos'],
   [/^balance$/, viewBalance, 'balance'],
-  [/^cuenta$/, viewAccount, 'cuenta'],
+  [/^(configuracion|cuenta)$/, viewAccount, 'configuracion'],
+  [/^(catalogo|carta)$/, viewStorefront, 'catalogo'],
 ];
 
 async function route() {
@@ -748,7 +751,8 @@ async function viewProducts(el, { query }) {
       h('div', { class: 'list-main' },
         h('div', { class: 'list-title' }, p.name),
         h('div', { class: 'list-sub' }, p.groupId && groupName.has(p.groupId) ? `Grupo: ${groupName.get(p.groupId)}` : 'Sin grupo'),
-        p.active ? null : h('div', { class: 'list-sub' }, 'Desactivado: no aparece en la caja')),
+        p.active ? null : h('div', { class: 'list-sub' }, 'Desactivado: no aparece en la caja'),
+        p.active && !p.showInCatalog ? h('div', { class: 'list-sub' }, 'Oculto en la carta') : null),
       h('div', { class: 'list-amount' }, fmtCLP(p.price)),
       h('div', { class: 'list-actions' },
         h('button', { class: 'btn btn-small', type: 'button', onclick: () => productForm(p, groups) }, 'Editar'),
@@ -797,11 +801,14 @@ function groupsCard(groups) {
   });
   return h('section', { class: 'card' },
     h('div', { class: 'card-head' }, h('h2', null, 'Grupos de productos')),
-    h('p', { class: 'muted small' }, 'Los grupos ordenan la caja en pestañas de colores para encontrar los productos más rápido. Son opcionales.'),
+    h('p', { class: 'muted small' }, 'Los grupos ordenan la caja en pestañas de colores y las secciones de tu carta. Usa ↑ ↓ para cambiar el orden. Son opcionales.'),
     groups.length === 0 ? h('p', { class: 'muted' }, 'Aún no tienes grupos. Por ejemplo: Pizzas, Bebidas, Postres.') :
       h('ul', { class: 'list' }, groups.map((g, i) =>
         h('li', { class: `list-item ${g.active ? '' : 'inactive'}` },
-          h('div', { class: 'list-main' }, h('span', { class: `group-dot g${i % 8}`, 'aria-hidden': 'true' }), h('span', { class: 'list-title' }, g.name), g.active ? null : [' ', h('span', { class: 'badge' }, 'Oculto en la caja')]),
+          h('div', { class: 'order-btns' },
+            h('button', { class: 'btn btn-small', type: 'button', 'aria-label': `Subir ${g.name}`, disabled: i === 0, onclick: () => moveGroup(g, 'up') }, '↑'),
+            h('button', { class: 'btn btn-small', type: 'button', 'aria-label': `Bajar ${g.name}`, disabled: i === groups.length - 1, onclick: () => moveGroup(g, 'down') }, '↓')),
+          h('div', { class: 'list-main' }, h('span', { class: `group-dot g${(Number(g.id) - 1) % 8}`, 'aria-hidden': 'true' }), h('span', { class: 'list-title' }, g.name), g.active ? null : [' ', h('span', { class: 'badge' }, 'Oculto en la caja')]),
           h('div', { class: 'list-actions' },
             h('button', { class: 'btn btn-small', type: 'button', onclick: () => renameGroup(g) }, 'Cambiar nombre'),
             h('button', {
@@ -820,6 +827,10 @@ function groupsCard(groups) {
             }, 'Borrar'))))),
     msg,
     form);
+}
+
+async function moveGroup(g, direction) {
+  try { await post(`/product-groups/${g.id}/move`, { direction }); route(); } catch (err) { toast(err.message, 'error'); }
 }
 
 async function renameGroup(g) {
@@ -848,6 +859,8 @@ async function productForm(existing, groups) {
       h('option', { value: '' }, 'Sin grupo'),
       groups.filter((g) => g.active || (existing && existing.groupId === g.id)).map((g) => h('option', { value: g.id }, g.name)));
     group.value = existing ? existing.groupId : '';
+    const description = h('input', { class: 'input', type: 'text', maxlength: '200', value: existing ? existing.description : '', placeholder: 'Ej: Mozzarella, tomate y orégano' });
+    const showInCatalog = h('input', { type: 'checkbox', checked: existing ? existing.showInCatalog : true });
     const button = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Guardar');
     const another = existing ? null : h('button', { class: 'btn', type: 'button' }, 'Guardar y agregar otro');
     const form = h('form', { novalidate: true },
@@ -856,6 +869,8 @@ async function productForm(existing, groups) {
       field({ label: 'Nombre', input: name }),
       field({ label: 'Precio de venta', input: price, hint: 'El precio final que paga el cliente. Si cambias el precio, tus ventas antiguas mantienen el precio con que se vendieron.' }),
       groups.length ? field({ label: 'Grupo (opcional)', input: group, hint: 'Ordena la caja en pestañas. Puedes crear grupos más abajo en esta misma página.' }) : null,
+      field({ label: 'Descripción (opcional)', input: description, help: 'Se muestra en tu carta pública, debajo del nombre.' }),
+      h('label', { class: 'check-row' }, showInCatalog, ' Mostrar en mi carta pública'),
       h('div', { class: 'actions' }, button, another, h('button', { class: 'btn', type: 'button', onclick: () => close(false) }, 'Cancelar')));
 
     async function submit(keepOpen) {
@@ -863,13 +878,14 @@ async function productForm(existing, groups) {
       const value = parseAmount(price.value);
       if (!name.value.trim()) return msg.appendChild(errorBox('Escribe el nombre del producto.'));
       if (Number.isNaN(value)) return msg.appendChild(errorBox('Escribe el precio solo con números, por ejemplo 12990.'));
-      const body = { name: name.value, price: value, groupId: group.value };
+      const body = { name: name.value, price: value, groupId: group.value, description: description.value, showInCatalog: showInCatalog.checked };
       try {
         await busy(keepOpen ? another : button, () => (existing ? put(`/products/${existing.id}`, body) : post('/products', body)));
         if (keepOpen) {
           toast(`"${name.value.trim()}" agregado`);
           name.value = '';
           price.value = '';
+          description.value = '';
           name.focus();
         } else close(true);
       } catch (err) { msg.appendChild(errorBox(err.message)); }
@@ -880,6 +896,93 @@ async function productForm(existing, groups) {
   });
   if (saved) toast(existing ? 'Producto actualizado' : 'Producto guardado');
   route();
+}
+
+// ---------- Mi catálogo (public product list) ----------
+async function viewStorefront(el) {
+  const [data, settings, products, groups] = await Promise.all([
+    get('/storefront'), get('/settings'), get('/products'), get('/product-groups'),
+  ]);
+  const url = `${location.origin}${data.path}`;
+
+  // Publish switch: saves immediately.
+  const enabled = h('input', { type: 'checkbox', checked: data.enabled });
+  enabled.addEventListener('change', async () => {
+    try {
+      await put('/storefront', { enabled: enabled.checked });
+      toast(enabled.checked ? 'Catálogo publicado' : 'Catálogo despublicado');
+      route();
+    } catch (err) { enabled.checked = !enabled.checked; toast(err.message, 'error'); }
+  });
+
+  let qrImg = null;
+  if (window.qrcode) {
+    const qr = window.qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    qrImg = h('img', { class: 'qr', src: qr.createDataURL(8, 2), alt: `Código QR para ${url}`, width: '200', height: '200' });
+  }
+  const shareCard = h('section', { class: 'card' },
+    h('label', { class: 'check-row big' }, enabled, ` Publicar mi ${settings.catalogTitle.toLowerCase()} (cualquiera con el enlace podrá verlo)`),
+    data.enabled
+      ? h('p', { class: 'muted small' }, 'Comparte el enlace por WhatsApp o redes sociales, o imprime el código QR para tus mesas o vitrina.')
+      : h('div', { class: 'alert alert-info' }, 'Aún no está publicado: el enlace mostrará "no encontrado" hasta que lo actives.'),
+    h('div', { class: 'copy-box' },
+      h('input', { class: 'input', type: 'text', readonly: true, value: url, 'aria-label': 'Enlace de tu catálogo' }),
+      h('button', {
+        class: 'btn btn-small', type: 'button',
+        onclick: async () => {
+          try { await navigator.clipboard.writeText(url); toast('Enlace copiado'); } catch { toast('No se pudo copiar', 'error'); }
+        },
+      }, 'Copiar')),
+    h('div', { class: 'share-row' },
+      qrImg,
+      h('div', { class: 'actions' },
+        data.enabled ? h('a', { class: 'btn btn-primary', href: url, target: '_blank', rel: 'noopener' }, 'Ver mi catálogo') : null,
+        qrImg ? h('a', { class: 'btn', href: qrImg.src, download: `qr-${me.business.slug}.gif` }, 'Descargar QR') : null,
+        data.enabled ? h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener', title: 'Ábrelo y usa Imprimir del navegador' }, 'Imprimir') : null)));
+
+  // What the page header shows, taken from Configuración.
+  const row = (label, value) => h('div', { class: 'info-row' }, h('span', { class: 'muted' }, label), h('span', null, value || '—'));
+  const infoCard = h('section', { class: 'card' },
+    h('div', { class: 'card-head' }, h('h2', null, 'Datos del encabezado'), h('a', { href: `${base}/configuracion` }, 'Cambiar en Configuración')),
+    row('Nombre del negocio', settings.businessName),
+    row('Nombre del catálogo', settings.catalogTitle),
+    row('Dirección', settings.address),
+    row('WhatsApp', settings.whatsapp ? `+${settings.whatsapp}` : ''),
+    row('Horario', settings.hours),
+    row('Instagram', settings.instagram ? `@${settings.instagram}` : ''));
+
+  // Same order as the public page: by group (owner's order, "sin grupo" last), then name.
+  const groupName = new Map(groups.map((g) => [g.id, g.name]));
+  const groupPos = new Map(groups.map((g, i) => [g.id, i]));
+  const active = products.filter((p) => p.active).sort((a, b) =>
+    (groupPos.has(a.groupId) ? groupPos.get(a.groupId) : 999) - (groupPos.has(b.groupId) ? groupPos.get(b.groupId) : 999)
+    || a.name.localeCompare(b.name, 'es'));
+  const contents = h('section', { class: 'card' },
+    h('h2', null, 'Qué se muestra'),
+    h('p', { class: 'muted small' }, 'Solo se publican productos activos, con su nombre, descripción y precio. Desmarca los que no quieras mostrar. El orden de las secciones se cambia en Mis productos → Grupos.'),
+    active.length === 0
+      ? emptyState({ text: 'Aún no tienes productos.', action: linkBtn('productos?nuevo=1', '+ Agregar producto') })
+      : h('ul', { class: 'list' }, active.map((p) => {
+          const box = h('input', { type: 'checkbox', checked: p.showInCatalog, 'aria-label': `Mostrar ${p.name} en el catálogo` });
+          box.addEventListener('change', async () => {
+            try {
+              await put(`/products/${p.id}`, { showInCatalog: box.checked });
+              toast(box.checked ? `"${p.name}" visible` : `"${p.name}" oculto`);
+            } catch (err) { box.checked = !box.checked; toast(err.message, 'error'); }
+          });
+          return h('li', { class: 'list-item' },
+            h('label', { class: 'check-row' }, box,
+              h('span', { class: 'list-main' },
+                h('span', { class: 'list-title' }, p.name),
+                h('span', { class: 'list-sub' }, ` · ${groupName.get(p.groupId) || 'Sin grupo'}`))),
+            h('div', { class: 'list-amount' }, fmtCLP(p.price)));
+        })));
+
+  mount(clear(el), h('h1', null, 'Mi catálogo'),
+    h('p', { class: 'muted' }, 'Una página pública con tus productos y precios, para compartir con tus clientes.'),
+    shareCard, infoCard, contents);
 }
 
 // ---------- Balance ----------
@@ -927,8 +1030,62 @@ async function viewBalance(el, { query }) {
           h('td', null, fmtMonth(m.month)), h('td', { class: 'num' }, fmtCLP(m.income)), h('td', { class: 'num' }, fmtCLP(m.expenses)), h('td', { class: 'num' }, fmtCLP(m.profit))))))));
 }
 
-// ---------- Cuenta ----------
+// ---------- Configuración ----------
+const CATALOG_NAMES = ['Catálogo', 'Carta', 'Menú', 'Listado', 'Lista de precios', 'Productos'];
+
+function businessForm(settings) {
+  const msg = h('div');
+  const name = h('input', { class: 'input', type: 'text', maxlength: '80', value: settings.businessName });
+  const catalogTitle = h('input', { class: 'input', type: 'text', maxlength: '40', value: settings.catalogTitle, placeholder: 'Ej: Carta, Menú, Listado' });
+  const chips = h('div', { class: 'chips' }, CATALOG_NAMES.map((t) => h('button', {
+    class: `chip ${settings.catalogTitle === t ? 'active' : ''}`, type: 'button',
+    onclick: (e) => {
+      catalogTitle.value = t;
+      chips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c === e.currentTarget));
+    },
+  }, t)));
+  catalogTitle.addEventListener('input', () => chips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c.textContent === catalogTitle.value)));
+  const address = h('input', { class: 'input', type: 'text', maxlength: '150', value: settings.address, placeholder: 'Ej: Av. Irarrázaval 1234, Ñuñoa' });
+  const whatsapp = h('input', { class: 'input', type: 'tel', value: settings.whatsapp ? `+${settings.whatsapp}` : '', placeholder: '+56 9 1234 5678' });
+  const description = h('textarea', { class: 'input', maxlength: '300', placeholder: 'Ej: Pizzas a la piedra hechas en el día.' });
+  description.value = settings.description;
+  const hours = h('input', { class: 'input', type: 'text', maxlength: '150', value: settings.hours, placeholder: 'Ej: Mar a Dom, 12:00 a 23:00' });
+  const instagram = h('input', { class: 'input', type: 'text', maxlength: '80', value: settings.instagram ? `@${settings.instagram}` : '', placeholder: '@tunegocio' });
+  const button = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Guardar datos del negocio');
+
+  const form = h('form', { class: 'card', novalidate: true },
+    h('h2', null, 'Datos del negocio'),
+    h('p', { class: 'muted small' }, 'Estos datos aparecen en tu catálogo público. Solo el nombre es obligatorio.'),
+    msg,
+    field({ label: 'Nombre del negocio', input: name, help: 'Si lo cambias, el enlace de tu catálogo y tus códigos QR siguen funcionando.' }),
+    mount(field({ label: 'Nombre del catálogo', input: catalogTitle, help: 'Cómo llamas a tu lista de productos. Elige uno o escribe el tuyo.' }), chips),
+    h('div', { class: 'row row-2' },
+      field({ label: 'Dirección', input: address }),
+      field({ label: 'WhatsApp', input: whatsapp, hint: 'En tu catálogo aparece un botón para que tus clientes te escriban por WhatsApp.' })),
+    field({ label: 'Descripción (opcional)', input: description }),
+    h('div', { class: 'row row-2' },
+      field({ label: 'Horario (opcional)', input: hours }),
+      field({ label: 'Instagram (opcional)', input: instagram })),
+    button);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clear(msg);
+    try {
+      await busy(button, () => put('/settings', {
+        businessName: name.value, catalogTitle: catalogTitle.value, address: address.value,
+        whatsapp: whatsapp.value, description: description.value, hours: hours.value, instagram: instagram.value,
+      }));
+      toast('Datos guardados');
+      me = await get('/me');
+      renderAdminShell(); // the business name is shown in the top bar
+      route();
+    } catch (err) { msg.appendChild(errorBox(err.message)); }
+  });
+  return form;
+}
+
 async function viewAccount(el) {
+  const settings = await get('/settings');
   const msg = h('div');
   const current = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
   const next = h('input', { class: 'input', type: 'password', autocomplete: 'new-password' });
@@ -978,12 +1135,13 @@ async function viewAccount(el) {
     },
   }, 'Cerrar sesión');
 
-  mount(clear(el), 
-    h('h1', null, 'Mi cuenta'),
+  mount(clear(el),
+    h('h1', null, 'Configuración'),
+    businessForm(settings),
     h('section', { class: 'card' },
-      h('div', { class: 'field' }, h('div', { class: 'label' }, 'Negocio'), h('div', null, me.business.name)),
-      h('div', { class: 'field' }, h('div', { class: 'label' }, 'Correo'), h('div', null, me.user.email)),
-      h('div', { class: 'field' }, h('div', { class: 'label' }, 'Dirección de tu negocio'), h('div', { class: 'small' }, `${location.origin}${base}`))),
+      h('h2', null, 'Tu cuenta'),
+      h('div', { class: 'info-row' }, h('span', { class: 'muted' }, 'Correo para ingresar'), h('span', null, me.user.email)),
+      h('div', { class: 'info-row' }, h('span', { class: 'muted' }, 'Dirección de tu caja'), h('span', { class: 'small' }, `${location.origin}${base}/caja`))),
     pinForm,
     form,
     h('div', { class: 'actions' }, logout));

@@ -268,7 +268,7 @@ table.table { width: 100%; border-collapse: collapse; }
 
 .bottomnav {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   background: var(--surface); border-top: 1px solid var(--border);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -557,3 +557,57 @@ kbd {
   .print-only { display: block !important; }
 }
 .print-only { display: none; }
+
+/* ---------- Mi carta (admin) ---------- */
+.check-row { display: flex; align-items: center; gap: 0.6rem; font-weight: 600; cursor: pointer; min-height: 44px; }
+.check-row input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--primary); flex: none; }
+.check-row.big { font-size: 1.05rem; margin-bottom: 1rem; padding: 0.6rem 0.8rem; background: var(--primary-soft); border-radius: 10px; }
+.order-btns { display: flex; flex-direction: column; gap: 0.2rem; }
+.order-btns .btn { min-height: 30px; min-width: 36px; padding: 0 0.4rem; }
+.share-row { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-top: 1rem; }
+.qr { background: #fff; border-radius: 8px; padding: 4px; image-rendering: pixelated; }
+
+.info-row { display: flex; justify-content: space-between; gap: 1rem; padding: 0.45rem 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.info-row:last-child { border-bottom: none; }
+.info-row span:last-child { text-align: right; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
+.chip {
+  min-height: 40px; padding: 0.3rem 0.9rem; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+}
+.chip.active { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+
+/* ---------- public carta / catálogo ---------- */
+.catalog-body { background: var(--bg); }
+.catalog { max-width: 720px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+.catalog-head { text-align: center; padding: 1rem 0 1.25rem; border-bottom: 2px solid var(--text); margin-bottom: 0.5rem; }
+.catalog-kicker { text-transform: uppercase; letter-spacing: 0.18em; font-size: 0.85rem; font-weight: 700; color: var(--primary); margin: 0; }
+.catalog-head h1 { font-size: 2rem; margin: 0.2rem 0 0.4rem; }
+.catalog-desc { color: var(--muted); max-width: 34rem; margin: 0 auto 0.6rem; }
+.catalog-contact { list-style: none; padding: 0; margin: 0 0 0.8rem; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3rem 1.1rem; font-size: 0.95rem; color: var(--muted); }
+.catalog-wa { margin-top: 0.2rem; }
+.catalog-nav {
+  position: sticky; top: 0; z-index: 5; display: flex; gap: 0.5rem; overflow-x: auto;
+  padding: 0.6rem 0; background: var(--bg); border-bottom: 1px solid var(--border);
+}
+.catalog-nav a {
+  flex: none; padding: 0.35rem 0.9rem; border-radius: 999px; border: 1px solid var(--border);
+  text-decoration: none; color: var(--text); font-weight: 600; background: var(--surface);
+}
+.catalog-section { padding-top: 1.25rem; scroll-margin-top: 3.5rem; }
+.catalog-section h2 { font-size: 1.3rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--primary); margin-bottom: 0.4rem; }
+.catalog-items { list-style: none; margin: 0; padding: 0; }
+.catalog-item { padding: 0.55rem 0; border-bottom: 1px dashed var(--border); break-inside: avoid; }
+.catalog-item:last-child { border-bottom: none; }
+.catalog-line { display: flex; align-items: baseline; gap: 0.5rem; }
+.catalog-name { font-weight: 700; font-size: 1.05rem; }
+.catalog-dots { flex: 1; border-bottom: 2px dotted var(--border); transform: translateY(-0.3em); min-width: 1rem; }
+.catalog-price { font-weight: 800; font-size: 1.05rem; }
+.catalog-item-desc { color: var(--muted); font-size: 0.93rem; margin: 0.15rem 0 0; }
+.catalog-empty { text-align: center; padding: 2rem 0; }
+.catalog-foot { text-align: center; color: var(--muted); font-size: 0.8rem; margin-top: 2rem; }
+@media print {
+  .catalog { padding: 0; max-width: none; }
+  .catalog-section h2, .catalog-kicker { color: #000; }
+  .catalog-items { columns: 2; column-gap: 2rem; }
+}

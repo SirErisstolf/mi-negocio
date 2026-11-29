@@ -12,12 +12,19 @@ function productOut(p) {
     name: p.name,
     price: parseInt(p.price, 10) || 0,
     groupId: p.groupId || '',
+    description: p.description || '',
     active: p.active === 'true',
+    showInCatalog: p.showInCatalog !== 'false', // older rows have '' → shown
   };
 }
 
 function groupOut(g) {
-  return { id: g.id, name: g.name, active: g.active === 'true' };
+  return { id: g.id, name: g.name, active: g.active === 'true', sortOrder: Number(g.sortOrder) || 0 };
+}
+
+// Groups in the owner's order (older rows without sortOrder keep creation order).
+function sortGroups(groups) {
+  return [...groups].sort((a, b) => (Number(a.sortOrder) || Number(a.id) * 1000) - (Number(b.sortOrder) || Number(b.id) * 1000));
 }
 
 // '' means "sin grupo"; anything else must be one of this business's groups.
@@ -82,14 +89,33 @@ function createCatalogRouter() {
 
   // ----- product groups (Pizzas, Bebidas…) -----
   router.get('/product-groups', async (req, res) => {
-    res.json((await req.tenantDb.list('product_groups')).map(groupOut));
+    res.json(sortGroups(await req.tenantDb.list('product_groups')).map(groupOut));
   });
 
   router.post('/product-groups', async (req, res) => {
     const name = cleanText(req.body && req.body.name, { label: 'El nombre', max: 40, required: true });
     const rows = await req.tenantDb.list('product_groups');
     if (rows.some((g) => sameName(g.name, name))) throw new HttpError(409, 'Ya tienes un grupo con ese nombre.');
-    res.status(201).json(groupOut(await req.tenantDb.insert('product_groups', { name, active: 'true' })));
+    const nextOrder = rows.reduce((m, g) => Math.max(m, Number(g.sortOrder) || Number(g.id) * 1000), 0) + 1000;
+    res.status(201).json(groupOut(await req.tenantDb.insert('product_groups', { name, active: 'true', sortOrder: nextOrder })));
+  });
+
+  // Move a group one place up or down (the order used by the caja tabs and the public carta).
+  router.post('/product-groups/:id/move', async (req, res) => {
+    const id = parseId(req.params.id);
+    const direction = req.body && req.body.direction === 'up' ? -1 : 1;
+    const ordered = sortGroups(await req.tenantDb.list('product_groups'));
+    const index = ordered.findIndex((g) => g.id === id);
+    if (index === -1) throw new HttpError(404, 'No encontrado.');
+    const target = index + direction;
+    if (target >= 0 && target < ordered.length) {
+      [ordered[index], ordered[target]] = [ordered[target], ordered[index]];
+      for (let i = 0; i < ordered.length; i++) {
+        const order = String((i + 1) * 1000);
+        if (ordered[i].sortOrder !== order) await req.tenantDb.update('product_groups', ordered[i].id, { sortOrder: order });
+      }
+    }
+    res.json(sortGroups(await req.tenantDb.list('product_groups')).map(groupOut));
   });
 
   router.put('/product-groups/:id', async (req, res) => {
@@ -138,6 +164,8 @@ function createCatalogRouter() {
     const created = await req.tenantDb.insert('products', {
       groupId,
       name,
+      description: cleanText(body.description, { label: 'La descripción', max: 200 }),
+      showInCatalog: body.showInCatalog === false ? 'false' : 'true',
       price,
       active: 'true',
       createdAt: new Date().toISOString(),
@@ -158,6 +186,10 @@ function createCatalogRouter() {
     }
     if (body.price !== undefined) patch.price = parseAmount(body.price, 'El precio');
     if (body.groupId !== undefined) patch.groupId = await parseGroupId(req.tenantDb, body.groupId);
+    if (body.description !== undefined) {
+      patch.description = cleanText(body.description, { label: 'La descripción', max: 200 });
+    }
+    if (body.showInCatalog !== undefined) patch.showInCatalog = body.showInCatalog ? 'true' : 'false';
     if (body.active !== undefined) patch.active = body.active ? 'true' : 'false';
     const updated = await req.tenantDb.update('products', id, patch);
     if (!updated) throw new HttpError(404, 'No encontrado.');
@@ -177,4 +209,4 @@ function createCatalogRouter() {
   return router;
 }
 
-module.exports = { createCatalogRouter };
+module.exports = { createCatalogRouter, sortGroups };

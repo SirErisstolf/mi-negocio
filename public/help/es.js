@@ -129,14 +129,36 @@ export default {
     mistakes: ['Si faltan gastos o ventas por anotar, el balance no será real.'],
   },
 
-  cuenta: {
-    title: 'Mi cuenta',
-    intro: 'Aquí ves los datos de tu cuenta y puedes cambiar tu contraseña.',
-    examples: [],
+  catalogo: {
+    title: 'Mi catálogo',
+    intro:
+      'Es una página pública con tus productos y precios, ordenados por grupo. Tus clientes la abren desde un enlace o un código QR, sin descargar nada.',
+    examples: [
+      { business: 'Pizzería', text: 'En Configuración llámalo "Carta" o "Menú" e imprime el QR para cada mesa.' },
+      { business: 'Tienda de ropa', text: 'Llámalo "Catálogo" y comparte el enlace en Instagram o WhatsApp.' },
+      { business: 'Artesanía', text: 'Llámalo "Listado" o "Lista de precios" y envíalo a quien te pregunte por tus productos.' },
+    ],
     tips: [
-      'Guarda la dirección de tu negocio en favoritos para entrar más rápido.',
+      'Nada se publica hasta que marques "Publicar".',
+      'El nombre, la dirección y el WhatsApp que aparecen arriba se cambian en Configuración.',
+      'Agrega una descripción a tus productos en Mis productos: aparece debajo del nombre.',
+      'El orden de las secciones es el de tus grupos (Mis productos → Grupos, con las flechas ↑ ↓).',
+    ],
+    mistakes: ['Olvidar ocultar productos internos (por ejemplo, envases o insumos que no vendes al público).'],
+  },
+
+  configuracion: {
+    title: 'Configuración',
+    intro: 'Aquí están los datos de tu negocio y de tu cuenta: nombre, cómo llamas a tu catálogo, dirección, WhatsApp, tu PIN y tu contraseña.',
+    examples: [
+      { business: 'Nombre del catálogo', text: 'Una pizzería lo llama "Carta" o "Menú"; una tienda, "Catálogo"; un taller, "Listado" o "Lista de precios".' },
+      { business: 'WhatsApp', text: 'Escríbelo como +56 9 1234 5678. Tus clientes verán un botón para escribirte.' },
+    ],
+    tips: [
+      'Si cambias el nombre del negocio, tu enlace y tus códigos QR siguen funcionando.',
       'Si olvidas tu contraseña, pide al administrador que te ayude.',
     ],
-    mistakes: ['Usar una contraseña fácil de adivinar, como 12345678.'],
+    mistakes: ['Usar un PIN fácil de adivinar, como 1234 o tu año de nacimiento.'],
   },
+
 };

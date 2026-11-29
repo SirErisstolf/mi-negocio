@@ -3,6 +3,7 @@
 // and today's caja sales. Cancelling a sale requires the PIN.
 const express = require('express');
 const { parseSale } = require('./money');
+const { sortGroups } = require('./catalog');
 const { requireUnlocked } = require('./lock');
 const { HttpError, parseDate, parseId } = require('../../utils/validate');
 
@@ -40,7 +41,7 @@ function createPosRouter() {
     for (const i of items) {
       if (recent.has(i.saleId)) sold.set(i.productId, (sold.get(i.productId) || 0) + (Number(i.quantity) || 0));
     }
-    const activeGroups = groups.filter((g) => g.active === 'true');
+    const activeGroups = sortGroups(groups).filter((g) => g.active === 'true');
     const activeGroupIds = new Set(activeGroups.map((g) => g.id));
     res.json({
       groups: activeGroups.map((g) => ({ id: g.id, name: g.name })),

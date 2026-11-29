@@ -17,6 +17,8 @@ const { createMoneyRouter } = require('./routes/tenant/money');
 const { createAccountRouter, createMeRouter } = require('./routes/tenant/account');
 const { createLockRouter, requireUnlocked } = require('./routes/tenant/lock');
 const { createPosRouter } = require('./routes/tenant/pos');
+const { createStorefrontRouter } = require('./routes/tenant/storefront');
+const { createPublicRouter } = require('./routes/public');
 const { HttpError } = require('./utils/validate');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -78,6 +80,7 @@ function createApp(config, { sessionStore } = {}) {
   app.get('/ingresar', page('login.html'));
   app.get('/registro', page('register.html'));
   app.get('/admin', page('admin.html'));
+  app.use(createPublicRouter({ globalRepo, tenantDb, pagesDir: PAGES_DIR }));
   app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 
   // ----- public + admin API (CSRF-protected) -----
@@ -102,6 +105,7 @@ function createApp(config, { sessionStore } = {}) {
   tenantApi.use(createAccountRouter({ globalRepo, bcryptRounds: config.bcryptRounds }));
   tenantApi.use(createCatalogRouter());
   tenantApi.use(createMoneyRouter());
+  tenantApi.use(createStorefrontRouter({ globalRepo }));
   tenantApi.use((req, res, next) => next(new HttpError(404, 'No encontrado.')));
   app.use('/b/:slug/api', tenantApi);
 

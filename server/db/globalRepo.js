@@ -54,6 +54,10 @@ function createGlobalRepo(dataDir) {
         return { rows, result: row };
       });
     },
+    async updateBusiness(id, patch) {
+      const { name } = patch; // only the display name is editable; slug and status are not
+      return businesses.update(id, { name });
+    },
     async setBusinessActive(id, active) {
       return businesses.update(id, { active: active ? 'true' : 'false' });
     },

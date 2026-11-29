@@ -113,10 +113,8 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
   }
 
   const productById = (id) => catalog.products.find((p) => p.id === id);
-  const groupIndex = (groupId) => {
-    const i = catalog.groups.findIndex((g) => g.id === groupId);
-    return i === -1 ? null : i % GROUP_COLORS;
-  };
+  // Color by group id, so reordering groups doesn't repaint the tiles.
+  const groupIndex = (groupId) => (catalog.groups.some((g) => g.id === groupId) ? (Number(groupId) - 1) % GROUP_COLORS : null);
 
   // ---------- catalog ----------
   function setGroup(id) {
@@ -141,7 +139,7 @@ export async function renderPos(root, { me, base, apiBase, openHelp, goAdmin }) 
       h('span', { class: 'pos-group-count' }, String(countIn(id))));
     mount(groupsEl,
       item('', 'Todos', null),
-      catalog.groups.map((g, i) => item(g.id, g.name, i % GROUP_COLORS)));
+      catalog.groups.map((g) => item(g.id, g.name, groupIndex(g.id))));
   }
 
   function visibleProducts() {

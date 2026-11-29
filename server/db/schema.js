@@ -12,8 +12,10 @@ const GLOBAL_TABLES = {
 const TENANT_TABLES = {
   expense_categories: ['id', 'businessId', 'name', 'active'],
   expenses: ['id', 'businessId', 'date', 'categoryId', 'amount', 'description', 'createdAt'],
-  product_groups: ['id', 'businessId', 'name', 'active'],
-  products: ['id', 'businessId', 'groupId', 'name', 'price', 'active', 'createdAt'],
+  product_groups: ['id', 'businessId', 'name', 'active', 'sortOrder'],
+  products: [
+    'id', 'businessId', 'groupId', 'name', 'description', 'price', 'active', 'showInCatalog', 'createdAt',
+  ],
   sales: [
     'id', 'businessId', 'mode', 'date', 'periodStart', 'periodEnd', 'total', 'note', 'createdAt',
   ],

@@ -75,4 +75,4 @@ function createAccountRouter({ globalRepo, bcryptRounds }) {
   return router;
 }
 
-module.exports = { createAccountRouter, createMeRouter };
+module.exports = { createAccountRouter, createMeRouter, getSetting, setSetting };
