@@ -4,3 +4,4 @@ data/
 .ftpconfig
 .DS_Store
 *.log
+startup-error.log
